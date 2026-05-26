@@ -479,7 +479,8 @@ func createLockingGroup() (locking.Group, error) {
 
 	switch lockingType {
 	case "memory", "":
-		// Default: in-memory singleflight
+		// Default: in-memory per-key mutex. Serializes calls; no
+		// concurrent-duplicate work-sharing.
 		return locking.NewMemLock(), nil
 
 	case "fslock", "fs":
@@ -490,12 +491,20 @@ func createLockingGroup() (locking.Group, error) {
 		}
 		return group, nil
 
+	case "singleflight", "sf":
+		// In-process singleflight via golang.org/x/sync/singleflight.
+		// Concurrent callers for the same actionID piggyback on one
+		// fn() invocation; sequential callers fall through to the
+		// cache check inside fn(). See pkg/locking/singleflight.go
+		// for the trade-off vs `memory`.
+		return locking.NewSingleflightGroup(), nil
+
 	case "noop":
 		// No deduplication (useful for testing)
 		return locking.NewNoOpGroup(), nil
 
 	default:
-		return nil, fmt.Errorf("unknown locking type: %s (supported: memory, fslock, noop)", lockingType)
+		return nil, fmt.Errorf("unknown locking type: %s (supported: memory, fslock, singleflight, noop)", lockingType)
 	}
 }
 

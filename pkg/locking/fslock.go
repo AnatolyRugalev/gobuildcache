@@ -43,7 +43,7 @@ func NewFlockGroup(lockDir string) (*FSLockGroup, error) {
 // Only one execution will occur for a given key at a time across all processes.
 // The shared return value is always false since this implementation provides mutual
 // exclusion rather than result sharing.
-func (g *FSLockGroup) DoWithLock(key string, fn func() (interface{}, error)) (v interface{}, err error) {
+func (g *FSLockGroup) DoWithLock(key string, fn func() (interface{}, error)) (v interface{}, shared bool, err error) {
 	// Hash the key to create a safe filename
 	hash := sha256.Sum256([]byte(key))
 	lockFileName := hex.EncodeToString(hash[:]) + ".lock"
@@ -55,12 +55,13 @@ func (g *FSLockGroup) DoWithLock(key string, fn func() (interface{}, error)) (v 
 	defer cc()
 	acquired, err := fileLock.TryLockContext(ctx, 10*time.Millisecond)
 	if err != nil {
-		return nil, fmt.Errorf("failed to acquire lock: %w", err)
+		return nil, false, fmt.Errorf("failed to acquire lock: %w", err)
 	}
 	if !acquired {
-		return nil, fmt.Errorf("failed to acquire lock: timeout")
+		return nil, false, fmt.Errorf("failed to acquire lock: timeout")
 	}
 	defer fileLock.Unlock()
 
-	return fn()
+	v, err = fn()
+	return v, false, err
 }

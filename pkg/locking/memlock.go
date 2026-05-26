@@ -17,7 +17,7 @@ func NewMemLock() *MemLock {
 	}
 }
 
-func (s *MemLock) DoWithLock(key string, fn func() (interface{}, error)) (v interface{}, err error) {
+func (s *MemLock) DoWithLock(key string, fn func() (interface{}, error)) (v interface{}, shared bool, err error) {
 	s.Lock()
 	lock, ok := s.locks[key]
 	if !ok {
@@ -27,5 +27,10 @@ func (s *MemLock) DoWithLock(key string, fn func() (interface{}, error)) (v inte
 	s.Unlock()
 	lock.Lock()
 	defer lock.Unlock()
-	return fn()
+	v, err = fn()
+	// MemLock serializes calls rather than sharing results — every
+	// caller runs fn under the per-key mutex, so shared is always
+	// false. Callers that want concurrent-duplicate work-sharing
+	// should use SingleflightGroup instead.
+	return v, false, err
 }

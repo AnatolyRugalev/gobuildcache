@@ -10,7 +10,7 @@ func NewNoOpGroup() *NoOpGroup {
 	return &NoOpGroup{}
 }
 
-func (n *NoOpGroup) DoWithLock(key string, fn func() (interface{}, error)) (v interface{}, err error) {
+func (n *NoOpGroup) DoWithLock(key string, fn func() (interface{}, error)) (v interface{}, shared bool, err error) {
 	v, err = fn()
-	return v, err
+	return v, false, err
 }

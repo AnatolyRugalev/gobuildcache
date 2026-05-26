@@ -405,7 +405,7 @@ func (cp *CacheProg) handlePut(req *Request) (Response, error) {
 	}
 
 	key := hex.EncodeToString(req.ActionID)
-	v, err := cp.locker.DoWithLock(key, func() (interface{}, error) {
+	v, shared, err := cp.locker.DoWithLock(key, func() (interface{}, error) {
 		// Someone may have cached the result already, so check the local cache first
 		// before doing anything expensive.
 		localCacheCheckStart := time.Now()
@@ -499,6 +499,13 @@ func (cp *CacheProg) handlePut(req *Request) (Response, error) {
 		return resp, err
 	}
 
+	// shared is true when SingleflightGroup piggybacked this PUT
+	// onto an in-flight call for the same actionID. The mutex-based
+	// lockers always return false (they serialize rather than share).
+	if shared {
+		cp.deduplicatedPuts.Add(1)
+	}
+
 	result := v.(*putResult)
 	resp.DiskPath = result.diskPath
 	return resp, nil
@@ -534,7 +541,7 @@ func (cp *CacheProg) handleGet(req *Request) (Response, error) {
 	}
 
 	key := hex.EncodeToString(req.ActionID)
-	v, err := cp.locker.DoWithLock(key, func() (interface{}, error) {
+	v, shared, err := cp.locker.DoWithLock(key, func() (interface{}, error) {
 		// Check local cache first
 		localCacheCheckStart := time.Now()
 		meta := cp.localCache.check(req.ActionID)
@@ -640,6 +647,12 @@ func (cp *CacheProg) handleGet(req *Request) (Response, error) {
 		resp.Err = err.Error()
 		resp.Miss = true
 		return resp, err
+	}
+
+	// shared is true when SingleflightGroup piggybacked this GET
+	// onto an in-flight call for the same actionID.
+	if shared {
+		cp.deduplicatedGets.Add(1)
 	}
 
 	result := v.(*getResult)
